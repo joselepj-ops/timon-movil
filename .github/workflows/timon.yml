@@ -17,6 +17,7 @@ jobs:
       - name: Datos del PC (Drive), EODHD y FRED
         env:
           EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python timon_movil.py
       - name: Guardar datos
         run: |
