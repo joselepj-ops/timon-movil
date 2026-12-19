@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TIMON MOVIL 3.2 - actualizador de datos (lo ejecuta GitHub a las 06:00 y a las 19:30, hora de Espana).
+"""TIMON MOVIL 3.3 - actualizador de datos (lo ejecuta GitHub a las 06:00 y a las 19:30, hora de Espana).
 1. Datos del PC: lee timon_pc.csv de Google Drive (lo deja TIMON 4.1 al abrirse en el PC; datos de Yahoo).
    Solo se usa si es mas nuevo que el ultimo aceptado (fecha del ultimo cierre y hora de generacion). Siempre manda.
 2. Dias posteriores al ultimo dato del PC:
@@ -8,10 +8,10 @@
       SPY y QQQ: ultimo valor guardado x (cierre ajustado de hoy / cierre ajustado de ayer), los dos de EODHD.
       Una serie solo se pide si le falta la ultima sesion cerrada (0 consultas si ya esta).
    b) FRED (S&P 500, Nasdaq-100) si EODHD no da el dato; SPY y QQQ se prolongan con la variacion de su indice.
-   c) Letra a 3 meses: FRED. MOVE que falte: lo mete el usuario en la app.
+   c) Letra a 3 meses: FRED (API con clave; respaldo: descarga antigua). MOVE que falte: lo mete el usuario en la app.
 3. Control: cuando llegan datos del PC de dias que vinieron de EODHD, se comparan (indices y MOVE: nivel;
    SPY y QQQ: variacion diaria). Diferencia > 0,05 % = aviso.
-4. Credito (BAA, GS10): FRED.
+4. Credito (BAA, GS10): FRED (API con clave; respaldo: descarga antigua).
 Las senales las calcula la pagina (docs/index.html) en el movil."""
 import os, re, csv, json, datetime as dt, urllib.request, time
 
@@ -25,7 +25,7 @@ F_ESTADO = os.path.join(DIR, 'estado.json')
 F_EOD = os.path.join(DIR, 'eodhd.json')            # datos de EODHD guardados (sin la clave) y consultas de hoy
 F_CONTROL = os.path.join(DIR, 'control.json')      # ultima comparacion EODHD frente a PC
 F_DRIVE = os.path.join(BASE, 'drive_id.txt')       # identificador del archivo compartido de Drive
-CAB = {'User-Agent': 'timon-movil/3.2 (GitHub Actions)'}
+CAB = {'User-Agent': 'timon-movil/3.3 (GitHub Actions)'}
 COLS = ['fecha', 'sp500', 'ndx', 'irx', 'move', 'spy', 'qqq']
 SERIES = [('sp500', 'GSPC.INDX'), ('ndx', 'NDX.INDX'), ('spy', 'SPY.US'), ('qqq', 'QQQ.US'), ('move', 'MOVE.INDX')]
 TOL = 0.0005                                       # 0,05 %
@@ -42,7 +42,25 @@ def bajar(url, intentos=3):
             if k < intentos - 1: time.sleep(5 * (k + 1))
     raise RuntimeError(err)
 
-def fred(serie, desde):
+FRED_VIA = []   # vias de FRED que han fallado (para los avisos)
+
+def fred_api(serie, desde, clave):
+    """API oficial de FRED con la clave (secreto FRED_API_KEY de GitHub)."""
+    url = ('https://api.stlouisfed.org/fred/series/observations?series_id=%s&api_key=%s'
+           '&file_type=json&observation_start=%s' % (serie, clave, desde))
+    try:
+        t = bajar(url)
+    except Exception as e:
+        raise RuntimeError(str(e).replace(clave, '***'))
+    o = {}
+    for r in json.loads(t).get('observations', []):
+        d, v = r.get('date', ''), r.get('value', '.')
+        if len(d) == 10 and v not in ('', '.'):
+            o[d] = float(v)
+    return o
+
+def fred_web(serie, desde):
+    """descarga antigua sin clave (respaldo)."""
     t = bajar('https://fred.stlouisfed.org/graph/fredgraph.csv?id=%s&cosd=%s' % (serie, desde))
     o = {}
     for l in t.splitlines():
@@ -50,6 +68,22 @@ def fred(serie, desde):
         if len(p) >= 2 and len(p[0]) == 10 and p[0][4] == '-' and p[1] not in ('', '.'):
             o[p[0]] = float(p[1])
     return o
+
+def fred(serie, desde):
+    """1.o API con clave; si falta la clave o falla, descarga antigua; si falla, error (se usa lo guardado)."""
+    clave = os.environ.get('FRED_API_KEY', '').strip()
+    e1 = 'sin clave FRED_API_KEY'
+    if clave:
+        try:
+            return fred_api(serie, desde, clave)
+        except Exception as e:
+            e1 = 'API: ' + str(e)[:60]
+    try:
+        o = fred_web(serie, desde)
+        FRED_VIA.append('%s por la descarga antigua (%s)' % (serie, e1))
+        return o
+    except Exception as e:
+        raise RuntimeError('%s; descarga antigua: %s' % (e1, str(e)[:60]))
 
 def eodhd(codigo, desde, clave):
     """una consulta (sin reintentos: cada intento gasta una). Devuelve [{date, close, adjusted_close,...}]"""
@@ -194,9 +228,9 @@ def main():
     try:
         sp = fred('SP500', desde); nd = fred('NASDAQ100', desde)
     except Exception as e:
-        avisos.append('FRED no ha respondido (%s).' % str(e)[:80])
+        avisos.append('FRED no ha respondido (%s).' % str(e)[:160])
     try: tb = fred('DTB3', desde)
-    except Exception: avisos.append('Sin tipo a 3 meses de FRED: se usa el último guardado.')
+    except Exception as e: avisos.append('Sin tipo a 3 meses de FRED (%s): se usa el último guardado.' % str(e)[:120])
     sp_e, nd_e, spy_e, qq_e, mv_e = (E.get(c, {}) for c in ('sp500', 'ndx', 'spy', 'qqq', 'move'))
     p_sp, p_spy, p_q = float(ult[1]), float(ult[5]), float(ult[6])
     p_nd = num(ult[2]) if ult[2] else nd.get(dult)
@@ -228,8 +262,10 @@ def main():
                 fh.write('mes,baa,gs10\n')
                 for d in sorted(baa):
                     if d in gs: fh.write('%s,%s,%s\n' % (d, f(baa[d]), f(gs[d])))
-    except Exception:
-        avisos.append('Sin crédito de FRED: se usa el último guardado.')
+    except Exception as e:
+        avisos.append('Sin crédito de FRED (%s): se usa el último guardado.' % str(e)[:120])
+    for v in sorted(set(FRED_VIA)):
+        avisos.append('FRED: %s.' % v)
     # ---------------- 4. estado para la app ----------------
     ahora = dt.datetime.now(dt.timezone.utc)
     falta = filas[-1][0] < esperado
