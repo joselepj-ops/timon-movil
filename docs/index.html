@@ -44,6 +44,7 @@ a{color:#0a3d62}
 <div id="avisos"></div>
 <div id="pide"></div>
 <div id="senales"></div>
+<div id="anzuelo"></div>
 <div id="fechas"></div>
 
 <h2>Mis MOVE</h2>
@@ -212,7 +213,7 @@ function pintar() {
   document.getElementById('lista').innerHTML = t + '</table>';
   var ctxt = '';
   if (ctl && ctl.comprobado) { var mm = 0; for (var k2 in ctl.max_pct) if (ctl.max_pct[k2] != null && ctl.max_pct[k2] > mm) mm = ctl.max_pct[k2]; ctxt = '<br>Último control EODHD frente al PC: ' + ctl.comprobado.slice(8, 10) + '/' + ctl.comprobado.slice(5, 7) + ', ' + ctl.dias.length + ' día(s), diferencia máxima ' + es(mm, 3) + ' %.'; }
-  document.getElementById('pie').innerHTML = 'Revisión: el fin de semana, y entre semana solo en las fechas marcadas arriba o si el stop se acerca.<br>Estrategia agresiva (R2 o MOVE + entradas), stop 25 % y comodín K5: las reglas de TIMÓN. El stop se calcula con SPY y QQQ; los índices en puntos son orientativos.<br>Datos: PC (Yahoo) cuando abres TIMÓN en el PC; si no, EODHD (S&amp;P 500, Nasdaq-100, SPY, QQQ, MOVE), luego FRED, y tu MOVE si falta. Tipo y crédito: FRED.' + (e.actualizado ? '<br>Última lectura: ' + e.actualizado + '.' : '') + (e.eodhd_consultas_hoy != null ? ' Consultas EODHD hoy: ' + e.eodhd_consultas_hoy + ' de 20.' : '') + ctxt + '<br>TIMÓN móvil 3.2';
+  document.getElementById('pie').innerHTML = 'Revisión: el fin de semana, y entre semana solo en las fechas marcadas arriba o si el stop se acerca.<br>Estrategia agresiva (R2 o MOVE + entradas), stop 25 % y comodín K5: las reglas de TIMÓN. El stop se calcula con SPY y QQQ; los índices en puntos son orientativos.<br>Datos: PC (Yahoo) cuando abres TIMÓN en el PC; si no, EODHD (S&amp;P 500, Nasdaq-100, SPY, QQQ, MOVE), luego FRED, y tu MOVE si falta. Tipo y crédito: FRED.' + (e.actualizado ? '<br>Última lectura: ' + e.actualizado + '.' : '') + (e.eodhd_consultas_hoy != null ? ' Consultas EODHD hoy: ' + e.eodhd_consultas_hoy + ' de 20.' : '') + ctxt + '<br>TIMÓN móvil 3.4';
 }
 
 function previo(f) {
@@ -273,5 +274,6 @@ cargar().then(pintar).catch(function (e) {
   document.getElementById('avisos').innerHTML = '<div class="aviso">No se han podido cargar los datos (' + e.message + '). Comprueba la conexión y vuelve a abrir.</div>';
 });
 </script>
+<script src="anzuelo.js"></script>
 </body>
 </html>
