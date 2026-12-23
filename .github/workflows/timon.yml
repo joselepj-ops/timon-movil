@@ -19,6 +19,13 @@ jobs:
           EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python timon_movil.py
+      - name: Anzuelo (si falla, TIMON sigue igual)
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: python anzuelo_movil.py
       - name: Guardar datos
         run: |
           git config user.name "timon-bot"
