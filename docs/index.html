@@ -58,7 +58,7 @@ a{color:#0a3d62}
 
 <div class="pie" id="pie"></div>
 </main>
-<script src="motor.js"></script>
+<script src="motor.js?v=35"></script>
 <script>
 var CLAVE = 'timon_move_v1';
 var BASE = null;
@@ -74,8 +74,8 @@ function fdiaN(n) { return DIAS[TM.wd(n)] + ' ' + dm(n); }
 function fdia(f) { return fdiaN(TM.dn(f)); }
 function leer(t) { return t.replace(/\r/g, '').trim().split('\n').slice(1).map(function (l) { return l.split(','); }); }
 function hoyN() { var h = new Date(); return TM.dn(h.getFullYear() + '-' + ('0' + (h.getMonth() + 1)).slice(-2) + '-' + ('0' + h.getDate()).slice(-2)); }
-function laborableSig(n) { var x = n + 1; while (TM.wd(x) >= 5) x++; return x; }
-function viernesDe(n) { return n - TM.wd(n) + 4; }
+function laborableSig(n) { return TM.sigSesion(n); }
+function finSemanaDe(n) { var x = TM.sigSesion(n); while (!TM.ultimaDeSemana(x)) x = TM.sigSesion(x); return x; }   // ultima sesion de la semana (el jueves si el viernes es festivo)
 
 async function cargar() {
   var q = '?t=' + Date.now();
@@ -101,7 +101,7 @@ function semanas() {
   var F = BASE.filas, n = F.length, out = {};
   for (var i = 0; i < n; i++) {
     var d = TM.dn(F[i][0]), s = d - TM.wd(d);
-    out[s] = { fin: i, cerrada: i < n - 1 || TM.wd(d) == 4 };
+    out[s] = { fin: i, cerrada: i < n - 1 || TM.ultimaDeSemana(d) };
   }
   return out;
 }
@@ -178,7 +178,7 @@ function pintar() {
     if (o && o[0] == 'VENDER') { ico = '🔴'; txt = 'VENDER'; col = '#b00020'; cuando = cuandoTxt(sig) + ' Motivo: ' + o[1] + '.'; }
     else if (o && o[0] == 'COMPRAR') { ico = '🔵'; txt = 'COMPRAR'; col = '#1565c0'; cuando = cuandoTxt(sig) + ' Motivo: ' + o[1] + '.'; }
     else if (S.held == 1) { ico = '🟢'; txt = 'MANTENER'; col = '#0a7a2f'; cuando = 'No hagas nada.'; }
-    else { ico = '⚪'; txt = 'ESPERAR FUERA'; col = '#666'; cuando = 'Sigue en liquidez.' + (S.out ? ' Fuera por el stop: vuelve con el comodín K5.' : ''); }
+    else { ico = '⚪'; txt = 'ESPERAR FUERA'; col = '#666'; cuando = 'Sigue en liquidez.' + (S.out ? ' Fuera por el stop: vuelve con el comodín K5; ese día verás aquí COMPRAR.' : ''); }
     var al = '';
     if (S.held == 1 && !S.pe && !o) {
       var fac = (1 - TM.STOP) * S.pk / S.c;
@@ -189,17 +189,17 @@ function pintar() {
   });
   document.getElementById('senales').innerHTML = html;
   // proximas fechas de señal
-  var fe = '<h2>Próximas fechas de señal</h2>', vie = viernesDe(TM.wd(ultN) == 4 ? ultN + 7 : ultN);
+  var fe = '<h2>Próximas fechas de señal</h2>', vie = finSemanaDe(ultN);
   fe += '<div class="info">MOVE y salvaguarda de R2: cierre del ' + fdiaN(vie) + ' (revisión del fin de semana).</div>';
   var ds = TM.ds(ultN), y = +ds.slice(0, 4), mo = +ds.slice(5, 7);
-  function finMesLab(y, mo) { var x = TM.dn((mo == 12 ? y + 1 : y) + '-' + ('0' + (mo % 12 + 1)).slice(-2) + '-01') - 1; while (TM.wd(x) >= 5) x--; return x; }
+  function finMesLab(y, mo) { var x = TM.dn((mo == 12 ? y + 1 : y) + '-' + ('0' + (mo % 12 + 1)).slice(-2) + '-01') - 1; return TM.ultimoLaborable(x); }
   var fm = finMesLab(y, mo); if (fm <= ultN) fm = finMesLab(mo == 12 ? y + 1 : y, mo % 12 + 1);
   var entre = TM.wd(fm) != 4 && fm - ultN <= 7;
   fe += '<div class="' + (entre ? 'amar' : 'info') + '">' + (entre ? '<b>Esta semana, entre semana:</b> ' : '') + 'R2 (fin de mes) decide con el cierre del ' + fdiaN(fm) + '. Si hay orden, se ejecuta el ' + fdiaN(laborableSig(fm)) + ' al cierre.' + (entre ? ' Abre TIMÓN ese día antes de las 22:00.' : '') + '</div>';
   if ((r.Ss.out && r.Ss.credmode) || (r.Sq.out && r.Sq.credmode)) {
-    var p1 = TM.dn(ds.slice(0, 8) + '01'), c = 0, q5 = p1; while (true) { if (TM.wd(q5) < 5 && ++c == 5) break; q5++; }
-    if (q5 <= ultN) { p1 = TM.dn((mo == 12 ? y + 1 : y) + '-' + ('0' + (mo % 12 + 1)).slice(-2) + '-01'); c = 0; q5 = p1; while (true) { if (TM.wd(q5) < 5 && ++c == 5) break; q5++; } }
-    fe += '<div class="amar"><b>Fuera por el stop esperando al crédito:</b> el crédito se revisa en la 5.ª sesión del mes, el ' + fdiaN(q5) + '.</div>';
+    var p1 = TM.dn(ds.slice(0, 8) + '01'), c = 0, q5 = p1; while (true) { if (TM.esSesion(q5) && ++c == 5) break; q5++; }
+    if (q5 <= ultN) { p1 = TM.dn((mo == 12 ? y + 1 : y) + '-' + ('0' + (mo % 12 + 1)).slice(-2) + '-01'); c = 0; q5 = p1; while (true) { if (TM.esSesion(q5) && ++c == 5) break; q5++; } }
+    fe += '<div class="amar"><b>Fuera por el stop esperando al crédito:</b> el crédito se revisa en la 5.ª sesión del mes, el ' + fdiaN(q5) + '. Si toca volver, la orden COMPRAR sale con el cierre del día anterior.</div>';
   }
   document.getElementById('fechas').innerHTML = fe;
   // lista de MOVE (8 semanas = 40 sesiones)
@@ -213,7 +213,7 @@ function pintar() {
   document.getElementById('lista').innerHTML = t + '</table>';
   var ctxt = '';
   if (ctl && ctl.comprobado) { var mm = 0; for (var k2 in ctl.max_pct) if (ctl.max_pct[k2] != null && ctl.max_pct[k2] > mm) mm = ctl.max_pct[k2]; ctxt = '<br>Último control EODHD frente al PC: ' + ctl.comprobado.slice(8, 10) + '/' + ctl.comprobado.slice(5, 7) + ', ' + ctl.dias.length + ' día(s), diferencia máxima ' + es(mm, 3) + ' %.'; }
-  document.getElementById('pie').innerHTML = 'Revisión: el fin de semana, y entre semana solo en las fechas marcadas arriba o si el stop se acerca.<br>Estrategia agresiva (R2 o MOVE + entradas), stop 25 % y comodín K5: las reglas de TIMÓN. El stop se calcula con SPY y QQQ; los índices en puntos son orientativos.<br>Datos: PC (Yahoo) cuando abres TIMÓN en el PC; si no, EODHD (S&amp;P 500, Nasdaq-100, SPY, QQQ, MOVE), luego FRED, y tu MOVE si falta. Tipo y crédito: FRED.' + (e.actualizado ? '<br>Última lectura: ' + e.actualizado + '.' : '') + (e.eodhd_consultas_hoy != null ? ' Consultas EODHD hoy: ' + e.eodhd_consultas_hoy + ' de 20.' : '') + ctxt + '<br>TIMÓN móvil 3.4';
+  document.getElementById('pie').innerHTML = 'Revisión: el fin de semana, y entre semana solo en las fechas marcadas arriba o si el stop se acerca.<br>Estrategia agresiva (R2 o MOVE + entradas), stop 25 % y comodín K5: las reglas de TIMÓN. El máximo del stop cuenta desde la última entrada. El stop se calcula con SPY y QQQ; los índices en puntos son orientativos.<br>Datos: PC (Yahoo) cuando abres TIMÓN en el PC; si no, EODHD (S&amp;P 500, Nasdaq-100, SPY, QQQ, MOVE), luego FRED, y tu MOVE si falta. Tipo y crédito: FRED.' + (e.actualizado ? '<br>Última lectura: ' + e.actualizado + '.' : '') + (e.eodhd_consultas_hoy != null ? ' Consultas EODHD hoy: ' + e.eodhd_consultas_hoy + ' de 20.' : '') + ctxt + '<br>TIMÓN móvil 3.5';
 }
 
 function previo(f) {

@@ -1,3 +1,5 @@
+// TIMON movil 3.5 (26/12/2026): mismas correcciones que TIMON PC 5.7 (vuelta por credito visible la vispera, festivos NYSE,
+// maximo del stop reiniciado en cada entrada, credito de mas de 3 meses: decide la media de 200).
 // TIMON movil 3.0 - motor de reglas (copia exacta de timon_movil.py 2.1, que a su vez copia TIMON.bat)
 // Agresiva = R2 o MOVE + entradas; stop 25 % del capital desde su maximo; comodin K5.
 var TM = (function () {
@@ -8,6 +10,28 @@ var TM = (function () {
   function ds(n) { return new Date(n * 86400000).toISOString().slice(0, 10); }
   function wd(n) { return (new Date(n * 86400000).getUTCDay() + 6) % 7; }   // lunes = 0
   function semana(n) { return n - wd(n); }
+
+  // festivos de la bolsa de Nueva York (mismo calculo que la base comun del PC)
+  var FEST = {};
+  function festivos(y) {
+    if (FEST[y]) return FEST[y];
+    var o = {};
+    function f(m, d) { return Date.UTC(y, m - 1, d) / 86400000; }
+    function nesimo(m, dw, k) { var x = f(m, 1); while (wd(x) != dw) x++; return x + 7 * (k - 1); }
+    function obs(x) { return wd(x) == 5 ? x - 1 : (wd(x) == 6 ? x + 1 : x); }
+    var an = f(1, 1); if (wd(an) == 6) o[an + 1] = 1; else if (wd(an) != 5) o[an] = 1;
+    o[nesimo(1, 0, 3)] = 1; o[nesimo(2, 0, 3)] = 1;
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, g = Math.floor((8 * b + 13) / 25);
+    var h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, q = (32 + 2 * e + 2 * i - h - k) % 7, mm = Math.floor((a + 11 * h + 22 * q) / 451);
+    var s = h + q - 7 * mm + 114; o[f(Math.floor(s / 31), s % 31 + 1) - 2] = 1;
+    var x = f(5, 31); while (wd(x) != 0) x--; o[x] = 1;
+    if (y >= 2022) o[obs(f(6, 19))] = 1;
+    o[obs(f(7, 4))] = 1; o[nesimo(9, 0, 1)] = 1; o[nesimo(11, 3, 4)] = 1; o[obs(f(12, 25))] = 1;
+    FEST[y] = o; return o;
+  }
+  function esSesion(n) { return wd(n) < 5 && !festivos(+ds(n).slice(0, 4))[n]; }
+  function sigSesion(n) { var x = n + 1; while (!esSesion(x)) x++; return x; }
+  function ultimaDeSemana(n) { return semana(sigSesion(n)) != semana(n); }
 
   function percentil(a, p) {
     var b = a.slice().sort(function (x, y) { return x - y; });
@@ -20,7 +44,7 @@ var TM = (function () {
     for (i = 0; i < n; i++) { if (MV[i] != null) mv.push(MV[i]); posmv[i] = mv.length - 1; }
     var calma = 1, ca = 0, cb = 0, cambios = [], semanas = [];
     for (i = 0; i < n; i++) {
-      var fin = i < n - 1 ? semana(D[i + 1]) != semana(D[i]) : wd(D[i]) == 4;
+      var fin = i < n - 1 ? semana(D[i + 1]) != semana(D[i]) : ultimaDeSemana(D[i]);
       if (!fin) continue;
       var k = posmv[i]; if (k < 0) continue;
       var ini = Math.max(0, k - MOVE_VENT + 1);
@@ -58,7 +82,7 @@ var TM = (function () {
   }
 
   function finMes(y, m) { return dn((m == 12 ? y + 1 : y) + '-' + ('0' + (m % 12 + 1)).slice(-2) + '-01') - 1; }
-  function ultimoLaborable(n) { while (wd(n) >= 5) n--; return n; }
+  function ultimoLaborable(n) { while (!esSesion(n)) n--; return n; }
   function media30(D, G, fm) {
     var ini = fm - 29, s = 0, c = 0;
     for (var i = 0; i < D.length; i++) if (D[i] >= ini && D[i] <= fm) { s += G[i]; c++; }
@@ -125,7 +149,7 @@ var TM = (function () {
   }
 
   function calcularCredito(D, cred) {   // cred: [[ 'YYYY-MM-DD', baa-gs10 ], ...]
-    var n = D.length, st = new Array(n).fill(1), ev = {}, ult = null, k, i;
+    var n = D.length, st = new Array(n).fill(1), vj = new Array(n).fill(false), ev = {}, evSig = null, ult = null, k, i;
     for (k = 11; k < cred.length; k++) {
       var s = 0; for (var j = k - 11; j <= k; j++) s += cred[j][1];
       var al = cred[k][1] > s / 12;
@@ -133,28 +157,32 @@ var TM = (function () {
       var nm = dn((m == 12 ? y + 1 : y) + '-' + ('0' + (m % 12 + 1)).slice(-2) + '-01'), jx = -1;
       for (i = 0; i < n; i++) if (D[i] >= nm) { jx = i; break; }
       if (jx >= 0 && jx + 4 < n) ev[jx + 4] = al ? 0 : 1;
+      if (jx >= 0 && jx + 4 == n) evSig = al ? 0 : 1;   // la siguiente sesion es la 5a del mes
       ult = [y, m];
     }
     var cur = 1;
     for (i = 0; i < n; i++) { if (ev[i] !== undefined) cur = ev[i]; st[i] = cur; }
-    if (ult) for (i = 0; i < n; i++) {
-      var d = ds(D[i]); if ((+d.slice(0, 4) - ult[0]) * 12 + (+d.slice(5, 7)) - ult[1] > 3) st[i] = 1;
-    }
-    return st;
+    function viejo(x) { var d = ds(x); return (+d.slice(0, 4) - ult[0]) * 12 + (+d.slice(5, 7)) - ult[1] > 3; }
+    if (ult) for (i = 0; i < n; i++) if (viejo(D[i])) { st[i] = 1; vj[i] = true; }
+    var sig = evSig != null ? evSig : cur;
+    if (!ult || viejo(sigSesion(D[n - 1]))) sig = 0;   // dato viejo: el credito no da la vuelta
+    return { st: st, vj: vj, sig: sig };
   }
 
-  function stopK5(D, px, IRX, pos, i0, cred) {
+  function stopK5(D, px, IRX, pos, i0, cr) {
+    var cred = cr.st, vj = cr.vj;
     var n = D.length, ma = new Array(n).fill(null), s = 0, c = 0, i;
     for (i = 0; i < n; i++) {
       if (px[i] != null) { s += px[i]; c++; }
       if (i >= 200 && px[i - 200] != null) { s -= px[i - 200]; c--; }
       if (c >= 200) ma[i] = s / 200;
     }
-    function finsem(i) { return i < n - 1 ? semana(D[i + 1]) != semana(D[i]) : wd(D[i]) == 4; }
+    function finsem(i) { return i < n - 1 ? semana(D[i + 1]) != semana(D[i]) : ultimaDeSemana(D[i]); }
     var cap = 10000, pk = cap, out = false, held = pos[i0], pe = false, pin = false, credmode = false;
     var eq = new Array(n).fill(0), eff = new Array(n).fill(0); eq[i0] = cap; eff[i0] = held;
     for (i = i0 + 1; i < n; i++) {
       cap = held == 1 ? cap * px[i] / px[i - 1] : cap * (1 + IRX[i - 1] / 100 / 252);
+      if (credmode && vj[i]) credmode = false;   // credito con mas de 3 meses: decide la media de 200
       if (out) {
         if (pin) { out = false; pin = false; pk = cap; }
         else if (credmode) { if (cred[i] == 1) { out = false; pk = cap; } }
@@ -162,12 +190,12 @@ var TM = (function () {
       }
       var tgt = out ? 0 : pos[i];
       if (pe) { tgt = 0; out = true; pe = false; credmode = (cred[i] == 0); }
-      if (tgt != held) { cap *= (1 - COSTE); held = tgt; }
+      if (tgt != held) { cap *= (1 - COSTE); held = tgt; if (held == 1) pk = cap; }   // cada entrada reinicia el maximo del stop (P52 V6)
       if (cap > pk) pk = cap;
       if (held == 1 && !out && (cap / pk - 1) <= -STOP) pe = true;
       eq[i] = cap; eff[i] = held;
     }
-    return { eq: eq, eff: eff, out: out, pin: pin, pe: pe, credmode: credmode, pk: pk, c: cap, held: held, px: px[n - 1], dd: (cap / pk - 1) * 100 };
+    return { eq: eq, eff: eff, out: out, pin: pin, pe: pe, credmode: credmode, pinc: out && credmode && cr.sig == 1, pk: pk, c: cap, held: held, px: px[n - 1], dd: (cap / pk - 1) * 100 };
   }
 
   function manana(D, G, M, R) {
@@ -182,13 +210,15 @@ var TM = (function () {
       else if (G[n - 1] < R.ma200) r2N = 0;
       else ret = true;
     });
+    // salida de R2 retenida: si la semana acaba con el S&P bajo su media de 200, la orden se ve ya
+    if (R.pendienteMA200 && r2N == 1 && !pend.some(function (x) { return x[0] == 'R2'; }) && ultimaDeSemana(D[n - 1]) && G[n - 1] < R.ma200) r2N = 0;
     var p = combinarAgr(R.st.concat([r2N]), M.st.concat([mvN]));
     return { tm: p[n], ret: ret };
   }
 
   function orden(S, tm) {
     if (S.pe) return ['VENDER', 'ha saltado el stop del 25 %'];
-    if (S.out) { if (S.pin && tm == 1) return ['COMPRAR', 'vuelta con el comodín K5']; return null; }
+    if (S.out) { if ((S.pin || S.pinc) && tm == 1) return ['COMPRAR', 'vuelta con el comodín K5']; return null; }
     if (tm != S.held) return tm == 1 ? ['COMPRAR', 'TIMÓN vuelve a entrar'] : ['VENDER', 'TIMÓN sale'];
     return null;
   }
@@ -205,6 +235,6 @@ var TM = (function () {
     return { M: M, R: R, pos: pos, Ss: Ss, Sq: Sq, tm: mm.tm, ret: mm.ret, oS: orden(Ss, mm.tm), oQ: orden(Sq, mm.tm) };
   }
 
-  return { calcular: calcular, dn: dn, ds: ds, wd: wd, STOP: STOP };
+  return { calcular: calcular, dn: dn, ds: ds, wd: wd, semana: semana, esSesion: esSesion, sigSesion: sigSesion, ultimaDeSemana: ultimaDeSemana, ultimoLaborable: ultimoLaborable, STOP: STOP };
 })();
 if (typeof module !== 'undefined') module.exports = TM;

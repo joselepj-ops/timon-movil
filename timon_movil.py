@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""TIMON MOVIL 3.3 - actualizador de datos (lo ejecuta GitHub a las 06:00 y a las 19:30, hora de Espana).
+"""TIMON MOVIL 3.5 (26/12/2026: los festivos de Nueva York no cuentan como dato que falta) - actualizador de datos (lo ejecuta GitHub a las 06:00 y a las 19:30, hora de Espana).
 1. Datos del PC: lee timon_pc.csv de Google Drive (lo deja TIMON 4.1 al abrirse en el PC; datos de Yahoo).
    Solo se usa si es mas nuevo que el ultimo aceptado (fecha del ultimo cierre y hora de generacion). Siempre manda.
 2. Dias posteriores al ultimo dato del PC:
@@ -25,7 +25,7 @@ F_ESTADO = os.path.join(DIR, 'estado.json')
 F_EOD = os.path.join(DIR, 'eodhd.json')            # datos de EODHD guardados (sin la clave) y consultas de hoy
 F_CONTROL = os.path.join(DIR, 'control.json')      # ultima comparacion EODHD frente a PC
 F_DRIVE = os.path.join(BASE, 'drive_id.txt')       # identificador del archivo compartido de Drive
-CAB = {'User-Agent': 'timon-movil/3.3 (GitHub Actions)'}
+CAB = {'User-Agent': 'timon-movil/3.5 (GitHub Actions)'}
 COLS = ['fecha', 'sp500', 'ndx', 'irx', 'move', 'spy', 'qqq']
 SERIES = [('sp500', 'GSPC.INDX'), ('ndx', 'NDX.INDX'), ('spy', 'SPY.US'), ('qqq', 'QQQ.US'), ('move', 'MOVE.INDX')]
 TOL = 0.0005                                       # 0,05 %
@@ -104,9 +104,31 @@ def hoy_ny():
     except Exception:
         return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=5)).date()
 
+# ---------------- festivos de la bolsa de Nueva York (3.5; mismo calculo que motor.js y que el PC) ----------------
+UN = dt.timedelta(days=1)
+def pascua(y):
+    a = y % 19; b = y // 100; c = y % 100; d = b // 4; e = b % 4; g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30; i = c // 4; k = c % 4; l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451; q = h + l - 7 * m + 114
+    return dt.date(y, q // 31, q % 31 + 1)
+def dia_n(y, m, ds, n):
+    d = dt.date(y, m, 1)
+    while d.weekday() != ds: d += UN
+    return d + 7 * (n - 1) * UN
+def observado(d): return d - UN if d.weekday() == 5 else d + UN if d.weekday() == 6 else d
+def festivos(y):
+    m = dt.date(y, 5, 31)
+    while m.weekday() != 0: m -= UN
+    a = dt.date(y, 1, 1)
+    if a.weekday() == 6: a += UN      # si cae en sabado, la bolsa no lo traslada
+    o = {a, dia_n(y, 1, 0, 3), dia_n(y, 2, 0, 3), pascua(y) - 2 * UN, m, observado(dt.date(y, 7, 4)),
+         dia_n(y, 9, 0, 1), dia_n(y, 11, 3, 4), observado(dt.date(y, 12, 25))}
+    if y >= 2022: o.add(observado(dt.date(y, 6, 19)))
+    return o
 def sesion_anterior(d):
-    d = d - dt.timedelta(days=1)
-    while d.weekday() >= 5: d -= dt.timedelta(days=1)
+    """ultimo dia con bolsa antes de d: ni fin de semana ni festivo de Nueva York."""
+    d = d - UN
+    while d.weekday() >= 5 or d in festivos(d.year): d -= UN
     return d
 
 def f(x): return '' if x is None else ('%.6f' % x).rstrip('0').rstrip('.')
